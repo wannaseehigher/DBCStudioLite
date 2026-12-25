@@ -1,0 +1,15 @@
+# Embedded portable Python runtime (bundled in the Windows portable zip / Release)
+runtime/
+
+# Runtime logs
+app/error.log
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Temporary generated files
+*.xlsx
+*.xlsm
+*.arxml

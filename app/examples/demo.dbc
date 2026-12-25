@@ -1,0 +1,65 @@
+VERSION "DBCStudio Lite Demo"
+
+
+NS_ :
+	NS_DESC_
+	CM_
+	BA_DEF_
+	BA_
+	VAL_
+	CAT_DEF_
+	CAT_
+	FILTER
+	BA_DEF_DEF_
+	EV_DATA_
+	ENVVAR_DATA_
+	SGTYPE_
+	SGTYPE_VAL_
+	BA_DEF_SGTYPE_
+	BA_SGTYPE_
+	SIG_TYPE_REF_
+	VAL_TABLE_
+	SIG_GROUP_
+	SIG_VALTYPE_
+	BO_TX_BU_
+
+BS_:
+
+BU_: VCU MCU BMS
+
+BO_ 256 VehicleSpeed: 8 VCU
+ SG_ VehicleSpeed : 0|16@1+ (0.01,0) [0|655.35] "km/h" MCU,BMS
+ SG_ Odometer : 16|32@1+ (1,0) [0|4294967295] "km" MCU
+ SG_ DriveMode : 48|3@1+ (1,0) [0|7] "" MCU
+
+BO_ 512 BatteryStatus: 8 BMS
+ SG_ Soc : 0|8@1+ (0.5,0) [0|100] "%" VCU,MCU
+ SG_ PackVoltage : 8|16@1+ (0.1,0) [0|6553.5] "V" VCU
+ SG_ PackCurrent : 24|16@1- (0.1,0) [-3276.8|3276.7] "A" VCU
+ SG_ ContactorState : 40|2@1+ (1,0) [0|3] "" VCU
+
+BO_ 768 MotorCommand: 8 VCU
+ SG_ TorqueRequest : 0|16@1- (1,0) [-32768|32767] "Nm" MCU
+ SG_ SpeedLimit : 16|16@1+ (1,0) [0|65535] "rpm" MCU
+ SG_ EnableMotor : 32|1@1+ (1,0) [0|1] "" MCU
+
+BO_ 2147485184 ExtendedDiag: 8 MCU
+ SG_ DiagChannel : 0|8@0+ (1,0) [0|255] "" VCU
+ SG_ DiagCounter : 8|16@0+ (1,0) [0|65535] "" VCU
+
+BO_TX_BU_ 256 : VCU,MCU;
+
+CM_ BU_ VCU "整车控制器";
+CM_ BU_ BMS "电池管理系统";
+CM_ BO_ 256 "车速与里程报文";
+CM_ SG_ 256 DriveMode "0:ECO 1:NORMAL 2:SPORT";
+CM_ SG_ 512 Soc "动力电池荷电状态";
+
+BA_DEF_ BO_ "GenMsgCycleTime" INT 0 10000;
+BA_DEF_DEF_ "GenMsgCycleTime" 0;
+BA_ "GenMsgCycleTime" BO_ 256 10;
+BA_ "GenMsgCycleTime" BO_ 512 50;
+BA_ "GenMsgCycleTime" BO_ 768 20;
+
+VAL_ 256 DriveMode 0 "ECO" 1 "NORMAL" 2 "SPORT" ;
+VAL_ 512 ContactorState 0 "OPEN" 1 "PRECHARGE" 2 "CLOSED" ;

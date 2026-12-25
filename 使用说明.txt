@@ -1,0 +1,21 @@
+﻿DBCStudio Lite - Windows 便携版
+================================
+
+使用方法：
+1. 将整个压缩包解压到一个文件夹（路径不要放在需要管理员权限的目录）。
+2. 双击「启动DBCStudioLite.bat」即可打开软件，无需安装 Python 或任何依赖。
+3. 若想直接打开某个 DBC / ARXML 文件，可把文件拖到 bat 图标上松手。
+
+目录结构：
+- 启动DBCStudioLite.bat   双击启动
+- runtime\                内嵌 Windows Python 3.11.9 与 PyQt5 / openpyxl
+- app\                    程序源码与示例 examples\demo.dbc
+
+常见问题：
+- 首次启动若 Windows Defender / 杀毒软件提示，请选择「允许」或「仍要运行」（未签名程序常见提示）。
+- 双击后若无反应，请查看 app\error.log，或在本目录打开命令提示符运行：
+  runtime\python.exe app\run.pyw
+- 本软件为离线单机版，不含联网自动更新与商业授权校验。
+
+功能：DBC 报文/信号编辑、节点管理、复制粘贴、多 DBC 合并重组、
+Excel 导入导出、撤销重做、DBC <-> AUTOSAR Classic ARXML 双向互转。
