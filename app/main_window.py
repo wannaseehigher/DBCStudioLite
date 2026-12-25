@@ -10,8 +10,8 @@ from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow,
-    QMessageBox, QPlainTextEdit, QSpinBox, QSplitter, QStyle, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QStyle,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from arxml_io import ArxmlExportOptions, SUPPORTED_VERSIONS, load_arxml, save_arxml
@@ -786,14 +786,14 @@ class MainWindow(QMainWindow):
             self._error("Excel 导出失败", exc)
 
     def _export_arxml(self) -> None:
-        dlg = ArxmlExportDialog(self.net, self)
-        if dlg.exec_() != QDialog.Accepted:
-            return
-        options, path = dlg.options_and_path()
-        if not path:
-            self._error("导出 ARXML", ValueError("请指定输出文件路径"))
-            return
         try:
+            dlg = ArxmlExportDialog(self.net, self)
+            if dlg.exec_() != QDialog.Accepted:
+                return
+            options, path = dlg.options_and_path()
+            if not path:
+                self._error("导出 ARXML", ValueError("请指定输出文件路径"))
+                return
             save_arxml(self.net, path, options)
             self._log(f"已导出 ARXML (AUTOSAR {options.version})：{path}")
         except Exception as exc:
