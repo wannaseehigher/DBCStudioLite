@@ -25,9 +25,11 @@ APP_TITLE = "DBCStudio Lite"
 APP_VERSION = "1.0.0"
 
 
-def _item(text, align=Qt.AlignLeft | Qt.AlignVCenter) -> QTableWidgetItem:
+def _item(text, align=Qt.AlignLeft | Qt.AlignVCenter, data=None) -> QTableWidgetItem:
     it = QTableWidgetItem(str(text))
     it.setTextAlignment(align)
+    if data is not None:
+        it.setData(Qt.UserRole, data)
     return it
 
 
@@ -403,6 +405,7 @@ class MainWindow(QMainWindow):
         self.ribbon.set_enabled("del_sig", has_sig)
 
     def _commit(self, net: Network, label: str) -> None:
+        net.rebuild_index()
         self.net = net
         self.undo.push(self.net, label)
         self._dirty = True
@@ -413,50 +416,59 @@ class MainWindow(QMainWindow):
     def _fill_messages(self) -> None:
         keyword = self.search_edit.text().strip().lower()
         prev = self._selected_message_id()
-        self.msg_table.blockSignals(True)
-        self.msg_table.setRowCount(0)
+        shown = []
         for msg in self.net.messages:
-            hay = f"{msg.can_id:x} {msg.name} {msg.transmitter} {msg.comment}".lower()
-            if keyword and keyword not in hay:
-                continue
-            row = self.msg_table.rowCount()
-            self.msg_table.insertRow(row)
-            values = [
-                ("0x%08X" % msg.frame_id) if msg.is_extended else ("0x%03X" % msg.can_id),
-                msg.name, msg.dlc, msg.transmitter, len(msg.signals), msg.comment,
-            ]
-            for col, val in enumerate(values):
-                align = Qt.AlignRight | Qt.AlignVCenter if col in (0, 2, 4) else Qt.AlignLeft | Qt.AlignVCenter
-                self.msg_table.setItem(row, col, _item(val, align))
-        self.msg_table.blockSignals(False)
+            hay = f"{msg.can_id:x} {msg.name} {msg.transmitter} {msg.comment}"
+            if keyword:
+                hay += " " + " ".join(sig.name for sig in msg.signals)
+                if keyword not in hay.lower():
+                    continue
+            shown.append(msg)
+        self.msg_table.blockSignals(True)
+        self.msg_table.setUpdatesEnabled(False)
+        try:
+            self.msg_table.setRowCount(len(shown))
+            for row, msg in enumerate(shown):
+                values = [
+                    ("0x%08X" % msg.frame_id) if msg.is_extended else ("0x%03X" % msg.can_id),
+                    msg.name, msg.dlc, msg.transmitter, len(msg.signals), msg.comment,
+                ]
+                for col, val in enumerate(values):
+                    align = Qt.AlignRight | Qt.AlignVCenter if col in (0, 2, 4) else Qt.AlignLeft | Qt.AlignVCenter
+                    self.msg_table.setItem(row, col, _item(val, align, msg.frame_id if col == 0 else None))
+        finally:
+            self.msg_table.setUpdatesEnabled(True)
+            self.msg_table.blockSignals(False)
         if prev is not None:
-            for row in range(self.msg_table.rowCount()):
-                if _int(self.msg_table.item(row, 0).text(), -1) == prev:
+            for row, msg in enumerate(shown):
+                if msg.frame_id == prev:
                     self.msg_table.selectRow(row)
                     break
         self._fill_signals()
         self._update_status()
 
     def _fill_signals(self) -> None:
-        self.sig_table.setRowCount(0)
         msg = self._selected_message()
-        if msg is None:
-            self._refresh_buttons()
-            return
-        for sig in msg.signals:
-            row = self.sig_table.rowCount()
-            self.sig_table.insertRow(row)
-            order = "Intel" if sig.byte_order == 1 else "Motorola"
-            typ = "-" if sig.is_signed else "+"
-            values = [
-                sig.name, sig.start_bit, sig.length, order, typ, sig.factor,
-                sig.offset, sig.minimum, sig.maximum, sig.unit,
-                ",".join(sig.receivers), sig.multiplexer,
-                _fmt_value_table(sig.value_table), sig.comment,
-            ]
-            for col, val in enumerate(values):
-                align = Qt.AlignRight | Qt.AlignVCenter if col in (1, 2, 5, 6, 7, 8) else Qt.AlignLeft | Qt.AlignVCenter
-                self.sig_table.setItem(row, col, _item(val, align))
+        sigs = msg.signals if msg is not None else []
+        self.sig_table.blockSignals(True)
+        self.sig_table.setUpdatesEnabled(False)
+        try:
+            self.sig_table.setRowCount(len(sigs))
+            for row, sig in enumerate(sigs):
+                order = "Intel" if sig.byte_order == 1 else "Motorola"
+                typ = "-" if sig.is_signed else "+"
+                values = [
+                    sig.name, sig.start_bit, sig.length, order, typ, sig.factor,
+                    sig.offset, sig.minimum, sig.maximum, sig.unit,
+                    ",".join(sig.receivers), sig.multiplexer,
+                    _fmt_value_table(sig.value_table), sig.comment,
+                ]
+                for col, val in enumerate(values):
+                    align = Qt.AlignRight | Qt.AlignVCenter if col in (1, 2, 5, 6, 7, 8) else Qt.AlignLeft | Qt.AlignVCenter
+                    self.sig_table.setItem(row, col, _item(val, align, sig.name if col == 0 else None))
+        finally:
+            self.sig_table.setUpdatesEnabled(True)
+            self.sig_table.blockSignals(False)
         self._refresh_buttons()
 
     def _update_status(self) -> None:
@@ -467,21 +479,22 @@ class MainWindow(QMainWindow):
         rows = self.msg_table.selectionModel().selectedRows()
         if not rows:
             return None
-        return _int(self.msg_table.item(rows[0].row(), 0).text(), -1)
+        item = self.msg_table.item(rows[0].row(), 0)
+        return item.data(Qt.UserRole) if item is not None else None
 
     def _selected_message(self) -> Optional[Message]:
-        rows = self.msg_table.selectionModel().selectedRows()
-        if not rows:
-            return None
-        raw_id = _int(self.msg_table.item(rows[0].row(), 0).text(), -1)
-        return self.net.find_message(raw_id)
+        frame_id = self._selected_message_id()
+        return self.net.find_message(frame_id) if frame_id is not None else None
 
     def _selected_signal(self) -> Optional[Signal]:
         msg = self._selected_message()
         rows = self.sig_table.selectionModel().selectedRows()
         if msg is None or not rows:
             return None
-        name = self.sig_table.item(rows[0].row(), 0).text()
+        item = self.sig_table.item(rows[0].row(), 0)
+        name = item.data(Qt.UserRole) if item is not None else None
+        if name is None:
+            return None
         return next((s for s in msg.signals if s.name == name), None)
 
     # -------------------------------------------------------------- 文件操作 -- #

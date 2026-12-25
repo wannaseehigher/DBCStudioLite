@@ -80,6 +80,7 @@ def parse_dbc(text: str) -> Network:
     net = Network()
     in_ns = False
     current_msg: Optional[Message] = None
+    by_id: Dict[int, Message] = {}
     pending_val_tables: Dict[str, Dict[int, str]] = {}
 
     for line_no, raw_line in enumerate(text.splitlines(), 1):
@@ -122,6 +123,7 @@ def parse_dbc(text: str) -> Network:
                     frame_id=frame_id, name=name, dlc=dlc, transmitter=transmitter
                 )
                 net.messages.append(current_msg)
+                by_id[frame_id] = current_msg
 
             elif line.startswith("SG_ "):
                 if current_msg is None:
@@ -149,7 +151,7 @@ def parse_dbc(text: str) -> Network:
             elif line.startswith("BO_TX_BU_"):
                 m = _BO_TX_RE.match(line)
                 if m:
-                    msg = net.find_message(int(m.group(1)))
+                    msg = by_id.get(int(m.group(1)))
                     if msg is not None:
                         msg.senders = [s.strip() for s in m.group(2).split(",") if s.strip()]
 
@@ -160,11 +162,11 @@ def parse_dbc(text: str) -> Network:
                 head, text = m.group(1).strip(), _unescape(m.group(2))
                 parts = head.split()[1:]  # 去掉 CM_ 前缀
                 if len(parts) >= 2 and parts[0] == "BO_":
-                    msg = net.find_message(int(parts[1]))
+                    msg = by_id.get(int(parts[1]))
                     if msg:
                         msg.comment = text
                 elif len(parts) >= 3 and parts[0] == "SG_":
-                    msg = net.find_message(int(parts[1]))
+                    msg = by_id.get(int(parts[1]))
                     if msg:
                         for sig in msg.signals:
                             if sig.name == parts[2]:
@@ -183,7 +185,7 @@ def parse_dbc(text: str) -> Network:
             elif line.startswith("VAL_ "):
                 parts = line.split(None, 2)
                 if len(parts) >= 3:
-                    msg = net.find_message(int(parts[1]))
+                    msg = by_id.get(int(parts[1]))
                     if msg:
                         val_name, pairs = parts[2].split(None, 1) if " " in parts[2].strip() else (parts[2].strip(), "")
                         for sig in msg.signals:
@@ -235,18 +237,17 @@ def parse_dbc(text: str) -> Network:
                         except ValueError:
                             continue
                         if obj == "BO_":
-                            msg = net.find_message(ref)
+                            msg = by_id.get(ref)
                             if msg:
                                 msg.attributes[name] = value
                         elif obj == "SG_":
                             target = parts[2].strip().strip('"')
-                            for msg in net.messages:
-                                if msg.frame_id == ref:
-                                    for sig in msg.signals:
-                                        if sig.name == target:
-                                            sig.attributes[name] = value
-                                            break
-                                    break
+                            msg = by_id.get(ref)
+                            if msg:
+                                for sig in msg.signals:
+                                    if sig.name == target:
+                                        sig.attributes[name] = value
+                                        break
                     else:
                         # 网络级属性 BA_ "Name" value; 直接保存
                         net.attributes[name] = value
@@ -261,6 +262,7 @@ def parse_dbc(text: str) -> Network:
                     sig.value_table = dict(pending_val_tables[sig.name])
 
     net.ensure_nodes()
+    net.rebuild_index()
     return net
 
 

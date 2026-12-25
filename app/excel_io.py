@@ -200,6 +200,7 @@ def import_excel(path: str, base: Optional[Network] = None) -> Network:
         sig.value_table = _parse_value_table(data.get("value_table"))
 
     net.ensure_nodes()
+    net.rebuild_index()
     return net
 
 
@@ -260,4 +261,5 @@ def merge_networks(target: Network, other: Network, overwrite: bool = True) -> N
     if not result.version and other.version:
         result.version = other.version
     result.ensure_nodes()
+    result.rebuild_index()
     return result

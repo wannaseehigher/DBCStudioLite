@@ -105,9 +105,14 @@ class Network:
     attributes: Dict[str, str] = field(default_factory=dict)  # 网络级 BA_ 属性
     node_comments: Dict[str, str] = field(default_factory=dict)
     ns_entries: List[str] = field(default_factory=list)
+    _msg_index: Optional[Dict[int, Message]] = field(default=None, repr=False, compare=False)
+
+    def rebuild_index(self) -> None:
+        """重建 frame_id -> Message 索引；批量修改 messages 或 frame_id 后调用。"""
+        self._msg_index = {m.frame_id: m for m in self.messages}
 
     def clone(self) -> "Network":
-        return Network(
+        result = Network(
             version=self.version,
             nodes=list(self.nodes),
             messages=[m.clone() for m in self.messages],
@@ -124,6 +129,8 @@ class Network:
             node_comments=dict(self.node_comments),
             ns_entries=list(self.ns_entries),
         )
+        result.rebuild_index()
+        return result
 
     def used_nodes(self) -> List[str]:
         """返回所有在报文中出现但尚未登记到 BU_ 的节点名。"""
@@ -143,10 +150,9 @@ class Network:
             self.nodes.append(node)
 
     def find_message(self, frame_id: int) -> Optional[Message]:
-        for msg in self.messages:
-            if msg.frame_id == frame_id:
-                return msg
-        return None
+        if self._msg_index is None or len(self._msg_index) != len(self.messages):
+            self.rebuild_index()
+        return self._msg_index.get(frame_id)
 
     def stats(self) -> Tuple[int, int, int]:
         return len(self.messages), sum(len(m.signals) for m in self.messages), len(self.nodes)

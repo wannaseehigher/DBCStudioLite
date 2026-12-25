@@ -36,15 +36,14 @@ class UndoManager:
         if not self.can_undo:
             return None
         self._index -= 1
-        net, label = self._stack[self._index]
-        return net.clone(), label
+        # 栈内快照视为只读：所有编辑操作都先 clone 再修改，避免重复深拷贝
+        return self._stack[self._index]
 
     def redo(self) -> Optional[Tuple[Network, str]]:
         if not self.can_redo:
             return None
         self._index += 1
-        net, label = self._stack[self._index]
-        return net.clone(), label
+        return self._stack[self._index]
 
     def undo_label(self) -> str:
         return self._stack[self._index][1] if self._index >= 0 else ""

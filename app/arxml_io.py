@@ -588,6 +588,7 @@ def parse_arxml(text: str) -> Network:
 
     net.messages.sort(key=lambda m: (m.can_id, m.name))
     net.ensure_nodes()
+    net.rebuild_index()
     return net
 
 
