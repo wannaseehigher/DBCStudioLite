@@ -25,7 +25,7 @@ from undo import UndoManager
 from validate import Issue, validate_network
 
 APP_TITLE = "DBCStudio Lite"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 
 
 def _item(text, align=Qt.AlignLeft | Qt.AlignVCenter, data=None) -> QTableWidgetItem:

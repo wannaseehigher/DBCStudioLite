@@ -23,7 +23,8 @@ python3 run.py examples/demo.dbc    # 直接打开示例 DBC
 | 撤销与重做 | 快照栈（最多 60 步），覆盖全部编辑、导入、合并操作；`Ctrl+Z` / `Ctrl+Y` |
 | Excel 导入 / 导出 | 两个工作表 `Messages`、`Signals`；导入支持「合并到当前网络」与「替换当前网络」 |
 | DBC ↔ ARXML | 打开 `.arxml` 解析 CAN 通信矩阵并转回 DBC；导出 ARXML 可配置 Network Name、Package Name、AUTOSAR Classic 版本 |
-| 筛选与日志 | 按 ID / 名称 / 节点实时过滤报文；底部操作日志与状态栏统计 |
+| 矩阵一致性校验 | 检查位重叠（Intel/Motorola）、DLC 位越界、重复 ID/名称、ID/DLC 范围、悬空节点、复用器与数值范围异常，并以列表展示 |
+| 筛选与日志 | 按 ID / 名称 / 节点 / 信号名实时过滤报文；支持多选批量删除、系统剪贴板复制粘贴；底部操作日志与状态栏统计 |
 
 ## Excel 表格格式
 
@@ -75,10 +76,15 @@ DBCStudioLite/
 │   ├── dbc_parser.py                    # DBC 解析与序列化
 │   ├── arxml_io.py                      # AUTOSAR Classic ARXML 读写
 │   ├── excel_io.py                      # Excel 读写与 DBC 合并重组
+│   ├── io_utils.py                      # 原子文件写入
+│   ├── validate.py                      # 矩阵一致性校验
 │   ├── undo.py                          # 撤销重做栈
 │   ├── examples/demo.dbc                # 示例通信矩阵
 │   └── requirements.txt
-└── tests/test_roundtrip.py              # 往返与元数据回归测试
+├── tests/
+│   ├── test_roundtrip.py                # 往返与元数据回归测试
+│   └── test_quality.py                  # 校验、原子写、异常输入与性能回归
+└── .github/workflows/ci.yml             # GitHub Actions 回归测试
 ```
 
 ## 回归测试
