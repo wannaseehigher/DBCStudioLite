@@ -102,6 +102,7 @@ class Network:
     value_tables: Dict[str, Dict[int, str]] = field(default_factory=dict)
     attribute_defs: List[AttributeDef] = field(default_factory=list)
     attribute_defaults: Dict[str, str] = field(default_factory=dict)
+    attributes: Dict[str, str] = field(default_factory=dict)  # 网络级 BA_ 属性
     node_comments: Dict[str, str] = field(default_factory=dict)
     ns_entries: List[str] = field(default_factory=list)
 
@@ -119,6 +120,7 @@ class Network:
                 ) for a in self.attribute_defs
             ],
             attribute_defaults=dict(self.attribute_defaults),
+            attributes=dict(self.attributes),
             node_comments=dict(self.node_comments),
             ns_entries=list(self.ns_entries),
         )

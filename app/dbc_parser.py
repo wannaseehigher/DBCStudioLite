@@ -41,7 +41,10 @@ def _fmt_num(value: float) -> str:
     if f == int(f) and abs(f) < 1e15:
         return str(int(f))
     text = f"{f:.10f}".rstrip("0").rstrip(".")
-    return text or "0"
+    if text and text != "0":
+        return text
+    # 极小非零值（如 1e-12）避免被 10 位小数截断成 0
+    return f"{f:.12g}"
 
 
 def _unescape(text: str) -> str:
@@ -173,7 +176,9 @@ def parse_dbc(text: str) -> Network:
             elif line.startswith("VAL_TABLE_ "):
                 parts = line.split(None, 2)
                 if len(parts) >= 2:
-                    pending_val_tables[parts[1]] = _parse_val_pairs(parts[2] if len(parts) > 2 else "")
+                    pairs = _parse_val_pairs(parts[2] if len(parts) > 2 else "")
+                    net.value_tables[parts[1]] = pairs
+                    pending_val_tables[parts[1]] = pairs
 
             elif line.startswith("VAL_ "):
                 parts = line.split(None, 2)
@@ -214,12 +219,15 @@ def parse_dbc(text: str) -> Network:
                     name, body = m.group(1), m.group(2).strip()
                     parts = body.split(None, 2)
                     value = ""
-                    if parts:
-                        candidate = parts[-1].strip()
+                    quoted = re.match(r'^"((?:[^"\\]|\\.)*)"\s*;?\s*$', body)
+                    if quoted:
+                        value = _unescape(quoted.group(1))
+                    elif parts:
+                        candidate = parts[-1].strip().rstrip(";").strip()
                         if candidate.startswith('"') and candidate.endswith('"'):
                             value = _unescape(candidate[1:-1])
                         else:
-                            value = candidate.rstrip(";").strip()
+                            value = candidate
                     if len(parts) >= 3 and parts[0] in ("BO_", "SG_", "BU_"):
                         obj = parts[0]
                         try:
@@ -239,7 +247,9 @@ def parse_dbc(text: str) -> Network:
                                             sig.attributes[name] = value
                                             break
                                     break
-                    # 网络级属性只保留在 attribute_defaults 中，不重复输出
+                    else:
+                        # 网络级属性 BA_ "Name" value; 直接保存
+                        net.attributes[name] = value
         except (ValueError, IndexError) as exc:
             raise DbcParseError(f"第 {line_no} 行解析失败: {exc}\n  {raw_line}") from exc
 
@@ -255,6 +265,22 @@ def parse_dbc(text: str) -> Network:
 
 
 def dump_dbc(net: Network) -> str:
+    attr_types = {a.name: a.attr_type for a in net.attribute_defs}
+
+    def _fmt_attr_value(name: str, value: str) -> str:
+        """按属性定义类型决定 BA_/BA_DEF_DEF_ 的值是否需要加引号。"""
+        text = str(value)
+        typ = attr_types.get(name, "")
+        if typ in ("STRING", "ENUM"):
+            return f'"{_escape(text)}"'
+        if typ in ("INT", "HEX", "FLOAT"):
+            return text
+        try:
+            float(text)
+            return text
+        except ValueError:
+            return f'"{_escape(text)}"'
+
     out: List[str] = []
     out.append(f'VERSION "{_escape(net.version)}"')
     out.append("")
@@ -330,13 +356,15 @@ def dump_dbc(net: Network) -> str:
         else:
             out.append(f'BA_DEF_ {obj}"{_escape(adef.name)}" STRING;')
     for name, value in net.attribute_defaults.items():
-        out.append(f'BA_DEF_DEF_ "{_escape(name)}" "{_escape(value)}";')
+        out.append(f'BA_DEF_DEF_ "{_escape(name)}" {_fmt_attr_value(name, value)};')
+    for name, value in net.attributes.items():
+        out.append(f'BA_ "{_escape(name)}" {_fmt_attr_value(name, value)};')
     for msg in net.messages:
         for name, value in msg.attributes.items():
-            out.append(f'BA_ "{_escape(name)}" BO_ {msg.frame_id} {value};')
+            out.append(f'BA_ "{_escape(name)}" BO_ {msg.frame_id} {_fmt_attr_value(name, value)};')
         for sig in msg.signals:
             for name, value in sig.attributes.items():
-                out.append(f'BA_ "{_escape(name)}" SG_ {msg.frame_id} {sig.name} {value};')
+                out.append(f'BA_ "{_escape(name)}" SG_ {msg.frame_id} {sig.name} {_fmt_attr_value(name, value)};')
     out.append("")
     return "\n".join(out)
 
