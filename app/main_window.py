@@ -78,6 +78,9 @@ class MessageDialog(QDialog):
 
     def result_message(self) -> Message:
         raw_id = _int(self.id_edit.text(), 0)
+        limit = 0x1FFFFFFF if self.ext_cb.isChecked() else 0x7FF
+        if raw_id < 0 or raw_id > limit:
+            raise ValueError(f"CAN ID 超出{'扩展帧' if self.ext_cb.isChecked() else '标准帧'}范围 (0x0~0x{limit:X})")
         if self.ext_cb.isChecked():
             raw_id |= 0x80000000
         self.msg.frame_id = raw_id
@@ -143,6 +146,8 @@ class SignalDialog(QDialog):
         s.name = self.name_edit.text().strip() or "NewSignal"
         s.start_bit = self.start_spin.value()
         s.length = self.length_spin.value()
+        if s.start_bit + s.length > 64:
+            raise ValueError(f"信号位范围越界：起始位 {s.start_bit} + 长度 {s.length} > 64")
         s.byte_order = 1 if self.order_cb.currentIndex() == 0 else 0
         s.is_signed = self.signed_cb.isChecked()
         s.multiplexer = self.mux_edit.text().strip()
@@ -569,11 +574,15 @@ class MainWindow(QMainWindow):
         self._log(f"已重做：{label}")
 
     def _add_message(self) -> None:
-        next_id = max([m.can_id for m in self.net.messages], default=0x100) + 1
+        next_id = max([m.can_id for m in self.net.messages], default=0xFF) + 1
         dlg = MessageDialog(Message(frame_id=next_id, name=f"NewMessage_{next_id:X}"), self)
         if dlg.exec_() == QDialog.Accepted:
+            try:
+                msg = dlg.result_message()
+            except ValueError as exc:
+                self._error("新增报文失败", exc)
+                return
             net = self.net.clone()
-            msg = dlg.result_message()
             if net.find_message(msg.frame_id) is not None:
                 self._error("新增报文失败", ValueError(f"ID 0x{msg.can_id:X} 已存在"))
                 return
@@ -588,7 +597,11 @@ class MainWindow(QMainWindow):
             return
         dlg = MessageDialog(msg, self)
         if dlg.exec_() == QDialog.Accepted:
-            updated = dlg.result_message()
+            try:
+                updated = dlg.result_message()
+            except ValueError as exc:
+                self._error("编辑报文失败", exc)
+                return
             net = self.net.clone()
             target = net.find_message(msg.frame_id)
             if target is None:
@@ -622,7 +635,11 @@ class MainWindow(QMainWindow):
             return
         dlg = SignalDialog(None, self)
         if dlg.exec_() == QDialog.Accepted:
-            sig = dlg.result_signal()
+            try:
+                sig = dlg.result_signal()
+            except ValueError as exc:
+                self._error("新增信号失败", exc)
+                return
             net = self.net.clone()
             target = net.find_message(msg.frame_id)
             if target is None:
@@ -642,7 +659,11 @@ class MainWindow(QMainWindow):
             return
         dlg = SignalDialog(sig, self)
         if dlg.exec_() == QDialog.Accepted:
-            updated = dlg.result_signal()
+            try:
+                updated = dlg.result_signal()
+            except ValueError as exc:
+                self._error("编辑信号失败", exc)
+                return
             net = self.net.clone()
             target_msg = net.find_message(msg.frame_id)
             if target_msg is None:
@@ -696,11 +717,15 @@ class MainWindow(QMainWindow):
         net = self.net.clone()
         if clip[0] == "message":
             msg: Message = clip[1].clone()
-            used = {m.frame_id for m in net.messages}
-            new_id = max(used, default=0x100) + 1
+            extended = msg.is_extended
+            used = {m.can_id for m in net.messages}
+            new_id = max(used, default=0xFF) + 1
             while new_id in used:
                 new_id += 1
-            msg.frame_id = new_id
+            if new_id > 0x1FFFFFFF:
+                self._error("粘贴报文", ValueError("没有可用的 CAN ID"))
+                return
+            msg.frame_id = new_id | (0x80000000 if extended else 0)
             names = {m.name for m in net.messages}
             base = msg.name
             i = 1

@@ -10,7 +10,7 @@ from typing import Dict, List, Optional
 
 from openpyxl import Workbook, load_workbook
 
-from dbc_model import Message, Network, Signal
+from dbc_model import AttributeDef, Message, Network, Signal
 
 MSG_HEADERS = ["ID", "Name", "DLC", "Transmitter", "Comment"]
 SIG_HEADERS = [
@@ -73,10 +73,15 @@ def _parse_value_table(raw) -> Dict[int, str]:
     for item in re.split(r"[;,]", str(raw)):
         if "=" in item:
             k, v = item.split("=", 1)
+            key = k.strip()
             try:
-                table[int(k.strip(), 0)] = v.strip()
+                num = int(key, 10)
             except ValueError:
-                continue
+                try:
+                    num = int(key, 0)  # 兼容 0x10 等十六进制写法
+                except ValueError:
+                    continue
+            table[num] = v.strip()
     return table
 
 
@@ -147,7 +152,8 @@ def import_excel(path: str, base: Optional[Network] = None) -> Network:
             )
             net.messages.append(existing)
         else:
-            existing.name = name
+            if str(data.get("name") or "").strip():
+                existing.name = name
             if data.get("dlc") is not None:
                 existing.dlc = int(float(_num_or(data["dlc"], existing.dlc)))
             if data.get("transmitter"):
@@ -212,6 +218,9 @@ def merge_networks(target: Network, other: Network, overwrite: bool = True) -> N
             if msg.comment:
                 existing.comment = msg.comment
             existing.attributes.update(msg.attributes)
+        for tx in msg.senders:
+            if tx not in existing.senders:
+                existing.senders.append(tx)
         for sig in msg.signals:
             old = next((s for s in existing.signals if s.name == sig.name), None)
             if old is None:
@@ -234,6 +243,21 @@ def merge_networks(target: Network, other: Network, overwrite: bool = True) -> N
     for node in other.nodes:
         if node not in result.nodes:
             result.nodes.append(node)
+    known_defs = {(a.object_type, a.name) for a in result.attribute_defs}
+    for adef in other.attribute_defs:
+        key = (adef.object_type, adef.name)
+        if key not in known_defs:
+            result.attribute_defs.append(AttributeDef(
+                name=adef.name, object_type=adef.object_type, attr_type=adef.attr_type,
+                min_val=adef.min_val, max_val=adef.max_val, values=list(adef.values),
+                default=adef.default,
+            ))
+            known_defs.add(key)
+    result.attribute_defaults.update(other.attribute_defaults)
+    result.attributes.update(other.attributes)
+    result.node_comments.update(other.node_comments)
     result.value_tables.update(other.value_tables)
+    if not result.version and other.version:
+        result.version = other.version
     result.ensure_nodes()
     return result
