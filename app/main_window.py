@@ -20,6 +20,7 @@ from dbc_parser import DbcParseError, load_dbc, save_dbc
 from excel_io import _fmt_value_table, _parse_value_table, export_excel, import_excel, merge_networks
 from ribbon import RibbonBar
 from undo import UndoManager
+from validate import Issue, validate_network
 
 APP_TITLE = "DBCStudio Lite"
 APP_VERSION = "1.0.0"
@@ -210,6 +211,34 @@ class ArxmlExportDialog(QDialog):
         )
 
 
+class ValidationDialog(QDialog):
+    def __init__(self, issues: List[Issue], parent=None) -> None:
+        super().__init__(parent)
+        errors = sum(1 for i in issues if i.level == "error")
+        self.setWindowTitle("矩阵一致性校验")
+        self.resize(880, 420)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(f"共发现 {len(issues)} 项问题：错误 {errors} / 警告 {len(issues) - errors}"))
+        table = QTableWidget(len(issues), 4)
+        table.setHorizontalHeaderLabels(["级别", "报文 ID", "信号", "说明"])
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.horizontalHeader().setStretchLastSection(True)
+        for row, issue in enumerate(issues):
+            label = "错误" if issue.level == "error" else "警告"
+            frame = f"0x{issue.frame_id:X}" if issue.frame_id is not None else "-"
+            for col, text in enumerate([label, frame, issue.signal_name or "-", issue.message]):
+                table.setItem(row, col, _item(text))
+        table.setColumnWidth(0, 56)
+        table.setColumnWidth(1, 84)
+        table.setColumnWidth(2, 130)
+        lay.addWidget(table, 1)
+        btns = QDialogButtonBox(QDialogButtonBox.Close)
+        btns.rejected.connect(self.reject)
+        btns.accepted.connect(self.accept)
+        lay.addWidget(btns)
+
+
 class MainWindow(QMainWindow):
     MSG_HEADERS = ["ID", "报文名称", "DLC", "发送节点", "信号数", "注释"]
     SIG_HEADERS = [
@@ -356,6 +385,10 @@ class MainWindow(QMainWindow):
         self._reg(g.add_action("refresh", "刷新", self._fill_messages, "刷新列表",
                                st.SP_BrowserReload), "refresh")
         self._reg(g.add_action("clear_log", "清空日志", lambda: self.log_edit.clear(), "清空输出日志"), "clear_log")
+        g = tab.add_group("质量检查")
+        self._reg(g.add_action("validate", "校验矩阵", self._validate_matrix,
+                               "检查位重叠、位越界、重复 ID/名称与悬空节点",
+                               st.SP_DialogApplyButton), "validate")
         g = tab.add_group("帮助")
         self._reg(g.add_action("about", "关于", self._about, "版本与功能说明",
                                st.SP_MessageBoxInformation), "about")
@@ -836,6 +869,16 @@ class MainWindow(QMainWindow):
             self._log(f"已导出 ARXML (AUTOSAR {options.version})：{path}")
         except Exception as exc:
             self._error("ARXML 导出失败", exc)
+
+    def _validate_matrix(self) -> None:
+        issues = validate_network(self.net)
+        if not issues:
+            QMessageBox.information(self, "矩阵一致性校验", "未发现一致性问题。")
+            self._log("矩阵校验通过，未发现问题")
+            return
+        errors = sum(1 for i in issues if i.level == "error")
+        ValidationDialog(issues, self).exec_()
+        self._log(f"矩阵校验发现 {len(issues)} 项问题（错误 {errors} / 警告 {len(issues) - errors}）")
 
     def _about(self) -> None:
         QMessageBox.information(
