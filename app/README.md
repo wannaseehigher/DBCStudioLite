@@ -48,7 +48,9 @@ python3 run.py examples/demo.dbc    # 直接打开示例 DBC
 - **Package Name**：顶层 AR-PACKAGE 短名
 - **AUTOSAR 版本**：4.0.3 ~ 19.11.0，写入对应 `xsi:schemaLocation`
 
-导出结构包含 `CAN-CLUSTER`、`CAN-PHYSICAL-CHANNEL`、`CAN-FRAME`、`I-SIGNAL-I-PDU`、`I-SIGNAL`、`CAN-FRAME-TRIGGERING`、`PDU-TRIGGERING`、`I-SIGNAL-TRIGGERING`、`I-SIGNAL-I-PDU-TRIGGERING` 与 `CAN-NODES`，并保留物理值换算（COMPU-METHOD）、单位、值表（TEXTTABLE）、注释与节点收发关系。导出的 ARXML 可再被本工具导入，形成往返校验。
+导出结构包含 `CAN-CLUSTER`（`CAN-CLUSTER-VARIANTS / CAN-CLUSTER-CONDITIONAL`）、`CAN-PHYSICAL-CHANNEL`、`CAN-FRAME`、`I-SIGNAL-I-PDU`、`I-SIGNAL`、`CAN-FRAME-TRIGGERING`、`PDU-TRIGGERING`、`I-SIGNAL-TRIGGERING`、`I-SIGNAL-I-PDU-TRIGGERING` 与 `CAN-NODES`，并保留物理值换算（COMPU-METHOD）、单位（`UNIT/DISPLAY-NAME`）、有符号性（`SW-BASE-TYPE`）、值表（TEXTTABLE）、注释（`DESC/L-2`）与节点收发关系。导出的 ARXML 可再被本工具导入，形成往返校验；导入同时兼容旧版简化结构。
+
+由于 AUTOSAR TEXTTABLE 语义不含独立的最小/最大值字段，带值表信号的 min/max 在 ARXML 往返中不会保留；对接第三方 AUTOSAR 工具链前请在目标工具中实测。
 
 ## 快捷键
 

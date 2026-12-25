@@ -74,6 +74,21 @@ def _text(elem: Optional[ET.Element], path: str = "") -> str:
     return target.text.strip()
 
 
+def _desc_text(elem: Optional[ET.Element]) -> str:
+    """读取 AUTOSAR 标准 DESC/L-2 多语言文本，兼容纯文本 DESC。"""
+    l2 = _find(elem, "DESC/L-2")
+    if l2 is not None and l2.text:
+        return l2.text.strip()
+    return _text(elem, "DESC")
+
+
+def _desc(parent: ET.Element, text: str) -> None:
+    if not text:
+        return
+    l2 = _sub(_sub(parent, "DESC"), "L-2", text)
+    l2.set("L", "FOR-ALL")
+
+
 def _safe_name(name: str) -> str:
     """AUTOSAR SHORT-NAME 标识符约束。"""
     cleaned = re.sub(r"[^A-Za-z0-9_]", "_", name.strip())
@@ -107,7 +122,7 @@ def _num(value: float) -> str:
 # 导出
 # --------------------------------------------------------------------------- #
 
-def _build_compu_method(signal: Signal, unit_ref: str) -> ET.Element:
+def _build_compu_method(signal: Signal) -> ET.Element:
     cm = ET.Element("COMPU-METHOD")
     if signal.value_table:
         _sub(cm, "CATEGORY", "TEXTTABLE")
@@ -162,23 +177,34 @@ def dump_arxml(net: Network, options: Optional[ArxmlExportOptions] = None) -> st
     el_signals = make_subpackage("Signals")
     el_units = make_subpackage("Units")
     el_nodes = make_subpackage("Nodes")
+    el_base_types = make_subpackage("BaseTypes")
 
     unique_units: Dict[str, str] = {}
+    base_types: Dict[str, int] = {}  # "A_INT16" -> 16
     for msg in net.messages:
         for sig in msg.signals:
             if sig.unit and sig.unit not in unique_units:
                 unique_units[sig.unit] = _safe_name(sig.unit)
+            bits = min(64, max(8, ((max(1, sig.length) + 7) // 8) * 8))
+            base_types[f"A_{'INT' if sig.is_signed else 'UINT'}{bits}"] = bits
 
     for unit_name, short in unique_units.items():
         u = _sub(el_units, "UNIT")
         _sub(u, "SHORT-NAME", short)
         _sub(u, "DISPLAY-NAME", unit_name)
 
+    for short, bits in sorted(base_types.items()):
+        bt = _sub(el_base_types, "SW-BASE-TYPE")
+        _sub(bt, "SHORT-NAME", short)
+        _sub(bt, "CATEGORY", short)
+        _sub(bt, "BASE-TYPE-SIZE", str(bits))
+        _sub(bt, "BASE-TYPE-ENCODING", "NONE")
+
     for node in net.nodes:
         cnode = _sub(el_nodes, "CAN-NODES")
         _sub(cnode, "SHORT-NAME", _safe_name(node))
         if node in net.node_comments:
-            _sub(cnode, "DESC", net.node_comments[node])
+            _desc(cnode, net.node_comments[node])
         connectors = _sub(cnode, "CONNECTORS")
         conn = _sub(connectors, "CAN-COMMUNICATION-CONNECTOR")
         _sub(conn, "SHORT-NAME", "CanConnector")
@@ -207,23 +233,23 @@ def dump_arxml(net: Network, options: Optional[ArxmlExportOptions] = None) -> st
         isig = _sub(el_signals, "I-SIGNAL")
         _sub(isig, "SHORT-NAME", short)
         _sub(isig, "LENGTH", str(sig.length))
-        if sig.comment:
-            _sub(isig, "DESC", sig.comment)
+        _desc(isig, sig.comment)
         phys = _sub(_sub(isig, "PHYSICAL-PROPS"), "SW-DATA-DEF-PROPS")
         variants = _sub(phys, "SW-DATA-DEF-PROPS-VARIANTS")
         cond = _sub(variants, "SW-DATA-DEF-PROPS-CONDITIONAL")
-        unit_ref = f"{root_path}/Units/{unique_units[sig.unit]}" if sig.unit in unique_units else ""
-        cond.append(_build_compu_method(sig, unit_ref))
-        if unit_ref:
-            _add_ref(cond, "UNIT-REF", "UNIT", unit_ref)
+        bits = min(64, max(8, ((max(1, sig.length) + 7) // 8) * 8))
+        base_short = f"A_{'INT' if sig.is_signed else 'UINT'}{bits}"
+        _add_ref(cond, "BASE-TYPE-REF", "SW-BASE-TYPE", f"{root_path}/BaseTypes/{base_short}")
+        cond.append(_build_compu_method(sig))
+        if sig.unit in unique_units:
+            _add_ref(cond, "UNIT-REF", "UNIT", f"{root_path}/Units/{unique_units[sig.unit]}")
 
     for msg in net.messages:
         msg_name = _safe_name(msg.name)
         pdu = _sub(el_pdus, "I-SIGNAL-I-PDU")
         _sub(pdu, "SHORT-NAME", msg_name)
         _sub(pdu, "LENGTH", str(msg.dlc))
-        if msg.comment:
-            _sub(pdu, "DESC", msg.comment)
+        _desc(pdu, msg.comment)
         mappings = _sub(pdu, "SIGNAL-TO-PDU-MAPPINGS")
         for sig in msg.signals:
             m = _sub(mappings, "I-SIGNAL-TO-I-PDU-MAPPING")
@@ -236,8 +262,7 @@ def dump_arxml(net: Network, options: Optional[ArxmlExportOptions] = None) -> st
         frame = _sub(el_frames, "CAN-FRAME")
         _sub(frame, "SHORT-NAME", msg_name)
         _sub(frame, "FRAME-LENGTH", str(msg.dlc))
-        if msg.comment:
-            _sub(frame, "DESC", msg.comment)
+        _desc(frame, msg.comment)
         pdu_maps = _sub(frame, "PDU-TO-FRAME-MAPPINGS")
         pdu_map = _sub(pdu_maps, "PDU-TO-FRAME-MAPPING")
         _sub(pdu_map, "SHORT-NAME", f"PduToFrame_{msg_name}")
@@ -245,7 +270,8 @@ def dump_arxml(net: Network, options: Optional[ArxmlExportOptions] = None) -> st
 
     cluster = _sub(el_cluster, "CAN-CLUSTER")
     _sub(cluster, "SHORT-NAME", cluster_name)
-    channels = _sub(cluster, "PHYSICAL-CHANNELS")
+    cluster_cond = _sub(_sub(cluster, "CAN-CLUSTER-VARIANTS"), "CAN-CLUSTER-CONDITIONAL")
+    channels = _sub(cluster_cond, "PHYSICAL-CHANNELS")
     channel = _sub(channels, "CAN-PHYSICAL-CHANNEL")
     _sub(channel, "SHORT-NAME", "CanPhysicalChannel")
 
@@ -310,12 +336,14 @@ def _ref_last(ref: str) -> str:
     return ref.strip().rstrip("/").rsplit("/", 1)[-1]
 
 
-def _parse_compu(isignal: ET.Element) -> Tuple[float, float, Dict[int, str]]:
-    """返回 (factor, offset, value_table)。"""
+def _parse_compu(isignal: ET.Element) -> Tuple[float, float, Dict[int, str], Optional[float], Optional[float]]:
+    """返回 (factor, offset, value_table, minimum, maximum)。"""
     cm = _find(isignal, "PHYSICAL-PROPS/SW-DATA-DEF-PROPS/SW-DATA-DEF-PROPS-VARIANTS/SW-DATA-DEF-PROPS-CONDITIONAL/COMPU-METHOD")
     category = _text(cm, "CATEGORY")
     factor, offset = 1.0, 0.0
     val_table: Dict[int, str] = {}
+    lo: Optional[float] = None
+    hi: Optional[float] = None
 
     if category == "TEXTTABLE":
         for scale in _findall(cm, "COMPU-INTERNAL-TO-PHYS/COMPU-SCALES/COMPU-SCALE"):
@@ -341,7 +369,15 @@ def _parse_compu(isignal: ET.Element) -> Tuple[float, float, Dict[int, str]]:
                     factor /= den
             except ValueError:
                 pass
-    return factor, offset, val_table
+            try:
+                lo_txt, hi_txt = _text(scale, "LOWER-LIMIT"), _text(scale, "UPPER-LIMIT")
+                if lo_txt:
+                    lo = float(lo_txt)
+                if hi_txt:
+                    hi = float(hi_txt)
+            except ValueError:
+                pass
+    return factor, offset, val_table, lo, hi
 
 
 def parse_arxml(text: str) -> Network:
@@ -353,6 +389,20 @@ def parse_arxml(text: str) -> Network:
 
     net = Network(version="ARXML imported")
 
+    unit_display: Dict[str, str] = {}
+    base_type_signed: Dict[str, bool] = {}
+    for elem in root.iter():
+        tag = _local(elem.tag)
+        if tag == "UNIT":
+            short, display = _text(elem, "SHORT-NAME"), _text(elem, "DISPLAY-NAME")
+            if short and display:
+                unit_display[short] = display
+        elif tag == "SW-BASE-TYPE":
+            short, category = _text(elem, "SHORT-NAME"), _text(elem, "CATEGORY")
+            if short:
+                base_type_signed[short] = category.startswith("A_INT")
+
+    cond_path = "PHYSICAL-PROPS/SW-DATA-DEF-PROPS/SW-DATA-DEF-PROPS-VARIANTS/SW-DATA-DEF-PROPS-CONDITIONAL"
     isignals: Dict[str, Signal] = {}
     for elem in root.iter():
         if _local(elem.tag) != "I-SIGNAL":
@@ -360,19 +410,24 @@ def parse_arxml(text: str) -> Network:
         name = _text(elem, "SHORT-NAME")
         if not name:
             continue
-        factor, offset, val_table = _parse_compu(elem)
+        factor, offset, val_table, lo, hi = _parse_compu(elem)
         length = int(_text(elem, "LENGTH") or "1")
-        unit_ref = _text(elem, "PHYSICAL-PROPS/SW-DATA-DEF-PROPS/SW-DATA-DEF-PROPS-VARIANTS/SW-DATA-DEF-PROPS-CONDITIONAL/UNIT-REF")
-        unit = _ref_last(unit_ref) if unit_ref and not unit_ref.endswith("/Units") else ""
+        cond = _find(elem, cond_path)
+        unit_ref = _text(cond, "UNIT-REF")
+        unit_short = _ref_last(unit_ref) if unit_ref else ""
+        unit = unit_display.get(unit_short, unit_short) if unit_short else ""
+        base_ref = _text(cond, "BASE-TYPE-REF")
+        is_signed = base_type_signed.get(_ref_last(base_ref), False) if base_ref else False
         sig = Signal(
             name=name,
             length=length,
+            is_signed=is_signed,
             factor=factor,
             offset=offset,
-            minimum=min(val_table) if val_table else 0.0,
-            maximum=max(val_table) if val_table else 0.0,
+            minimum=lo if lo is not None else 0.0,
+            maximum=hi if hi is not None else 0.0,
             unit=unit,
-            comment=_text(elem, "DESC"),
+            comment=_desc_text(elem),
             value_table=val_table,
         )
         isignals[name] = sig
@@ -395,14 +450,18 @@ def parse_arxml(text: str) -> Network:
             mappings.append((sig_name, start, byte_order))
         pdus[name] = (length, mappings)
 
-    frames: Dict[str, Tuple[str, int]] = {}
+    frames: Dict[str, Tuple[str, int, str]] = {}
     for elem in root.iter():
         if _local(elem.tag) != "CAN-FRAME":
             continue
         name = _text(elem, "SHORT-NAME")
         pdu_ref = _text(elem, "PDU-TO-FRAME-MAPPINGS/PDU-TO-FRAME-MAPPING/PDU-REF")
         if name and pdu_ref:
-            frames[name] = (_ref_last(pdu_ref), int(_text(elem, "FRAME-LENGTH") or "8"))
+            frames[name] = (
+                _ref_last(pdu_ref),
+                int(_text(elem, "FRAME-LENGTH") or "8"),
+                _desc_text(elem),
+            )
 
     # 帧触发：CAN ID、发送节点
     frame_ids: Dict[str, int] = {}
@@ -479,7 +538,7 @@ def parse_arxml(text: str) -> Network:
     net.nodes = nodes
 
     # 组装 Message / Signal
-    for frame_name, (pdu_name, frame_len) in frames.items():
+    for frame_name, (pdu_name, frame_len, frame_desc) in frames.items():
         if pdu_name not in pdus:
             continue
         pdu_len, mappings = pdus[pdu_name]
@@ -496,6 +555,7 @@ def parse_arxml(text: str) -> Network:
             dlc=frame_len or pdu_len,
             transmitter=transmitter,
             senders=tx_list[1:],
+            comment=frame_desc,
         )
         rx_map = pdu_rx.get(pdu_name, {})
         fallback_rx = rx_map.get("*", [])
