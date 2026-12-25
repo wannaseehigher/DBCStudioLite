@@ -92,7 +92,7 @@ def parse_dbc(text: str) -> Network:
         if in_ns:
             if line == "":
                 in_ns = False
-            elif line.startswith("BS_") or line.startswith("BU_") or line.startswith("BO_"):
+            elif re.match(r"^(BS_|BU_)\s*:|^BO_\s+\d", line):
                 in_ns = False
             else:
                 net.ns_entries.append(line.rstrip(":").strip())
