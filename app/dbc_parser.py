@@ -10,6 +10,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from dbc_model import AttributeDef, Message, Network, Signal
+from io_utils import atomic_write_text
 
 
 class DbcParseError(Exception):
@@ -376,5 +377,4 @@ def load_dbc(path: str) -> Network:
 
 
 def save_dbc(net: Network, path: str) -> None:
-    with open(path, "w", encoding="utf-8", newline="\n") as fp:
-        fp.write(dump_dbc(net))
+    atomic_write_text(path, dump_dbc(net))

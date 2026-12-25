@@ -2,8 +2,8 @@
 
 导出遵循 AUTOSAR 4.x CAN 通信矩阵常见结构：CAN-CLUSTER / CAN-FRAME /
 I-SIGNAL-I-PDU / I-SIGNAL / FRAME-TRIGGERING / PDU-TRIGGERING /
-I-SIGNAL-I-PDU-TRIGGERING / CAN-NODES，可被 Vector AUTOSAR Explorer 等工具读取。
-导入兼容上述结构以及常见工具导出的变体。
+I-SIGNAL-I-PDU-TRIGGERING / CAN-NODES，聚焦 AUTOSAR Classic CAN 通信矩阵。
+导入兼容上述结构以及常见工具导出的变体；对接第三方工具链前请在目标工具中实测。
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 from dbc_model import Message, Network, Signal
+from io_utils import atomic_write_text
 
 
 AUTOSAR_NS = "http://autosar.org/schema/r4.0"
@@ -324,8 +325,7 @@ def dump_arxml(net: Network, options: Optional[ArxmlExportOptions] = None) -> st
 
 
 def save_arxml(net: Network, path: str, options: Optional[ArxmlExportOptions] = None) -> None:
-    with open(path, "w", encoding="utf-8", newline="\n") as fp:
-        fp.write(dump_arxml(net, options))
+    atomic_write_text(path, dump_arxml(net, options))
 
 
 # --------------------------------------------------------------------------- #

@@ -11,6 +11,7 @@ from typing import Dict, List, Optional
 from openpyxl import Workbook, load_workbook
 
 from dbc_model import AttributeDef, Message, Network, Signal
+from io_utils import atomic_file
 
 MSG_HEADERS = ["ID", "Name", "DLC", "Transmitter", "Comment"]
 SIG_HEADERS = [
@@ -125,7 +126,8 @@ def export_excel(net: Network, path: str) -> None:
         for col in ws.columns:
             width = max(len(str(c.value or "")) for c in col) + 2
             ws.column_dimensions[col[0].column_letter].width = min(max(width, 10), 48)
-    wb.save(path)
+    with atomic_file(path, "wb") as fp:
+        wb.save(fp)
 
 
 def import_excel(path: str, base: Optional[Network] = None) -> Network:
