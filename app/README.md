@@ -65,16 +65,28 @@ python3 run.py examples/demo.dbc    # 直接打开示例 DBC
 
 ```
 DBCStudioLite/
-├── run.py              # 启动入口
-├── main_window.py      # 主窗口、对话框与交互
-├── ribbon.py           # Ribbon 风格工具栏
-├── dbc_model.py        # DBC / ARXML / Excel 共用数据模型
-├── dbc_parser.py       # DBC 解析与序列化
-├── arxml_io.py         # AUTOSAR Classic ARXML 读写
-├── excel_io.py         # Excel 读写与 DBC 合并重组
-├── undo.py             # 撤销重做栈
-├── examples/demo.dbc   # 示例通信矩阵
-└── requirements.txt
+├── 启动DBCStudioLite.bat / 使用说明.txt   # Windows 便携版入口
+├── runtime/                             # 内嵌 Python 3.11 + PyQt5 + openpyxl（不入库）
+├── app/
+│   ├── run.py / run.pyw                 # 启动入口
+│   ├── main_window.py                   # 主窗口、对话框与交互
+│   ├── ribbon.py                        # Ribbon 风格工具栏
+│   ├── dbc_model.py                     # DBC / ARXML / Excel 共用数据模型
+│   ├── dbc_parser.py                    # DBC 解析与序列化
+│   ├── arxml_io.py                      # AUTOSAR Classic ARXML 读写
+│   ├── excel_io.py                      # Excel 读写与 DBC 合并重组
+│   ├── undo.py                          # 撤销重做栈
+│   ├── examples/demo.dbc                # 示例通信矩阵
+│   └── requirements.txt
+└── tests/test_roundtrip.py              # 往返与元数据回归测试
+```
+
+## 回归测试
+
+```bash
+python3 -m unittest discover -s tests -v
+# Windows 便携版（仓库根目录已放入 runtime 时）
+runtime\python.exe -m unittest discover -s tests -v
 ```
 
 ## 范围与限制
