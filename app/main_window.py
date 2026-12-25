@@ -1,11 +1,13 @@
 """DBCStudio Lite 主窗口。"""
 from __future__ import annotations
 
+import json
 import os
 import traceback
-from typing import List, Optional
+from dataclasses import asdict
+from typing import List, Optional, Tuple
 
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import QByteArray, QMimeData, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
@@ -46,6 +48,21 @@ def _float(text: str, default: float = 0.0) -> float:
         return float(str(text).strip())
     except (ValueError, TypeError):
         return default
+
+
+CLIP_MIME = "application/x-dbcstudio-clip"
+
+
+def _signal_from_dict(data: dict) -> Signal:
+    data = dict(data)
+    data["value_table"] = {int(k): v for k, v in data.get("value_table", {}).items()}
+    return Signal(**data)
+
+
+def _message_from_dict(data: dict) -> Message:
+    data = dict(data)
+    data["signals"] = [_signal_from_dict(s) for s in data.get("signals", [])]
+    return Message(**data)
 
 
 class MessageDialog(QDialog):
@@ -316,7 +333,7 @@ class MainWindow(QMainWindow):
         table.setHorizontalHeaderLabels(headers)
         table.setEditTriggers(QTableWidget.NoEditTriggers)
         table.setSelectionBehavior(QTableWidget.SelectRows)
-        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.setSelectionMode(QTableWidget.ExtendedSelection)
         table.setAlternatingRowColors(True)
         table.verticalHeader().setVisible(False)
         table.horizontalHeader().setStretchLastSection(True)
@@ -349,7 +366,7 @@ class MainWindow(QMainWindow):
         self._reg(g.add_action("add_msg", "新增报文", self._add_message, "新增 CAN 报文",
                                st.SP_FileDialogNewFolder), "add_msg")
         self._reg(g.add_action("edit_msg", "编辑报文", self._edit_message, "双击也可编辑"), "edit_msg")
-        self._reg(g.add_action("del_msg", "删除报文", self._delete_message, "删除选中报文",
+        self._reg(g.add_action("del_msg", "删除报文", self._delete_message, "删除选中报文（支持多选）",
                                st.SP_TrashIcon), "del_msg")
         self._reg(g.add_action("add_sig", "新增信号", self._add_signal, "向当前报文添加信号",
                                st.SP_ArrowDown), "add_sig")
@@ -530,6 +547,34 @@ class MainWindow(QMainWindow):
             return None
         return next((s for s in msg.signals if s.name == name), None)
 
+    def _selected_messages(self) -> List[Message]:
+        rows = sorted({idx.row() for idx in self.msg_table.selectionModel().selectedRows()})
+        result: List[Message] = []
+        for row in rows:
+            item = self.msg_table.item(row, 0)
+            if item is None:
+                continue
+            msg = self.net.find_message(item.data(Qt.UserRole))
+            if msg is not None:
+                result.append(msg)
+        return result
+
+    def _selected_signals(self) -> List[Signal]:
+        msg = self._selected_message()
+        if msg is None:
+            return []
+        rows = sorted({idx.row() for idx in self.sig_table.selectionModel().selectedRows()})
+        result: List[Signal] = []
+        for row in rows:
+            item = self.sig_table.item(row, 0)
+            if item is None:
+                continue
+            name = item.data(Qt.UserRole)
+            sig = next((s for s in msg.signals if s.name == name), None)
+            if sig is not None:
+                result.append(sig)
+        return result
+
     # -------------------------------------------------------------- 文件操作 -- #
 
     def _new_file(self) -> None:
@@ -666,13 +711,14 @@ class MainWindow(QMainWindow):
             self._log(f"已更新报文 {updated.name}")
 
     def _delete_message(self) -> None:
-        msg = self._selected_message()
-        if msg is None:
+        selected = self._selected_messages()
+        if not selected:
             return
+        ids = {m.frame_id for m in selected}
         net = self.net.clone()
-        net.messages = [m for m in net.messages if m.frame_id != msg.frame_id]
-        self._commit(net, f"删除报文 {msg.name}")
-        self._log(f"已删除报文 {msg.name}")
+        net.messages = [m for m in net.messages if m.frame_id not in ids]
+        self._commit(net, f"删除 {len(selected)} 条报文")
+        self._log(f"已删除 {len(selected)} 条报文")
 
     def _add_signal(self) -> None:
         msg = self._selected_message()
@@ -727,38 +773,67 @@ class MainWindow(QMainWindow):
 
     def _delete_signal(self) -> None:
         msg = self._selected_message()
-        sig = self._selected_signal()
-        if msg is None or sig is None:
+        selected = self._selected_signals()
+        if msg is None or not selected:
             return
+        names = {s.name for s in selected}
         net = self.net.clone()
         target_msg = net.find_message(msg.frame_id)
         if target_msg is not None:
-            target_msg.signals = [s for s in target_msg.signals if s.name != sig.name]
-        self._commit(net, f"删除信号 {sig.name}")
-        self._log(f"已删除信号 {sig.name}")
+            target_msg.signals = [s for s in target_msg.signals if s.name not in names]
+        self._commit(net, f"删除 {len(selected)} 个信号")
+        self._log(f"已删除 {len(selected)} 个信号")
 
     def _delete_selection(self) -> None:
-        if self.sig_table.hasFocus() and self._selected_signal() is not None:
+        if self.sig_table.hasFocus() and self._selected_signals():
             self._delete_signal()
-        elif self._selected_message() is not None:
+        elif self._selected_messages():
             self._delete_message()
 
     # ---------------------------------------------------- 复制/粘贴/重组 -- #
 
     def _copy_selection(self) -> None:
-        if self.sig_table.hasFocus() and self._selected_signal() is not None:
-            self._clipboard = ("signal", self._selected_message().frame_id, self._selected_signal().clone())
+        msg = self._selected_message()
+        sig = self._selected_signal()
+        mime = QMimeData()
+        if self.sig_table.hasFocus() and msg is not None and sig is not None:
+            payload = {"kind": "signal", "a": msg.frame_id, "b": asdict(sig)}
+            mime.setText("\t".join(str(x) for x in [
+                msg.name, sig.name, sig.start_bit, sig.length, sig.byte_order,
+                sig.factor, sig.offset, sig.unit, _fmt_value_table(sig.value_table),
+            ]))
             self._log("已复制信号")
-        elif self._selected_message() is not None:
-            self._clipboard = ("message", self._selected_message().clone(), None)
+        elif msg is not None:
+            payload = {"kind": "message", "a": asdict(msg), "b": None}
+            mime.setText("\t".join(str(x) for x in [
+                f"0x{msg.frame_id:X}", msg.name, msg.dlc, msg.transmitter, msg.comment,
+            ]))
             self._log("已复制报文")
         else:
             self._log("没有选中可复制的内容")
+            return
+        mime.setData(CLIP_MIME, QByteArray(json.dumps(payload, ensure_ascii=False).encode("utf-8")))
+        QApplication.clipboard().setMimeData(mime)
+
+    @staticmethod
+    def _read_clipboard():
+        mime = QApplication.clipboard().mimeData()
+        if mime is None or not mime.hasFormat(CLIP_MIME):
+            return None
+        try:
+            payload = json.loads(bytes(mime.data(CLIP_MIME)).decode("utf-8"))
+            if payload["kind"] == "message":
+                return ("message", _message_from_dict(payload["a"]), None)
+            if payload["kind"] == "signal":
+                return ("signal", int(payload["a"]), _signal_from_dict(payload["b"]))
+        except (ValueError, KeyError, TypeError):
+            return None
+        return None
 
     def _paste_selection(self) -> None:
-        clip = getattr(self, "_clipboard", None)
+        clip = self._read_clipboard()
         if not clip:
-            self._log("剪贴板为空")
+            self._log("剪贴板中没有可粘贴的 DBCStudio 内容")
             return
         net = self.net.clone()
         if clip[0] == "message":
@@ -904,6 +979,12 @@ class MainWindow(QMainWindow):
             if reply == QMessageBox.Save:
                 self._save_dbc()
                 if self._dirty:
-                    event.ignore()
-                    return
+                    # 另存为被取消或保存失败时，给出明确选择，避免窗口无法关闭
+                    discard = QMessageBox.question(
+                        self, "未保存的更改", "保存未完成，是否放弃更改并退出？",
+                        QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Cancel,
+                    )
+                    if discard != QMessageBox.Discard:
+                        event.ignore()
+                        return
         event.accept()
