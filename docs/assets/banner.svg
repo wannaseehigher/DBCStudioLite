@@ -1,0 +1,49 @@
+<svg width="1200" height="300" viewBox="0 0 1200 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="DBCStudio Lite banner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1628"/>
+      <stop offset="1" stop-color="#13314a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#60a5fa"/>
+    </linearGradient>
+    <linearGradient id="pulse" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2dd4bf"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="300" rx="18" fill="url(#bg)"/>
+
+  <!-- subtle grid -->
+  <g stroke="#1e3a5f" stroke-width="1" opacity="0.35">
+    <path d="M0 75 H1200 M0 150 H1200 M0 225 H1200"/>
+    <path d="M150 0 V300 M300 0 V300 M450 0 V300 M600 0 V300 M750 0 V300 M900 0 V300 M1050 0 V300"/>
+  </g>
+
+  <!-- left: title block -->
+  <text x="72" y="118" font-family="'Segoe UI','Microsoft YaHei',sans-serif" font-size="58" font-weight="700" fill="#f8fafc">DBCStudio Lite</text>
+  <rect x="74" y="138" width="120" height="4" rx="2" fill="url(#accent)"/>
+  <text x="72" y="182" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="27" font-weight="600" fill="#2dd4bf">DBC · CAN 通信矩阵编辑器</text>
+  <text x="72" y="220" font-family="'Microsoft YaHei','Segoe UI',sans-serif" font-size="18" fill="#94a3b8">Excel 台账 · AUTOSAR ARXML 互转 · 矩阵一致性校验</text>
+  <text x="72" y="252" font-family="'Segoe UI',sans-serif" font-size="15" fill="#64748b">Python 3.11 + PyQt5 · 离线单机 · 免安装</text>
+
+  <!-- right: CAN frame mock -->
+  <g font-family="Consolas,monospace">
+    <!-- frame card -->
+    <rect x="620" y="52" width="510" height="66" rx="10" fill="#0f2337" stroke="#1e4e6e"/>
+    <text x="644" y="80" font-size="17" fill="#2dd4bf">BO_ 0x100 VehicleSpeed: 8 VCU</text>
+    <text x="644" y="104" font-size="15" fill="#7dd3fc">SG_ Speed  : 0|16@1+ (0.01,0) [0|655.35] "km/h" MCU</text>
+
+    <!-- frame card 2 -->
+    <rect x="620" y="132" width="510" height="66" rx="10" fill="#0f2337" stroke="#1e4e6e"/>
+    <text x="644" y="160" font-size="17" fill="#fbbf24">BO_ 0x1F4 DriveMode: 8 MCU</text>
+    <text x="644" y="184" font-size="15" fill="#7dd3fc">SG_ Mode  : 0|2@1+ (1,0) [0|3] "" BMS  0=OFF 1=ECO 2=SPORT</text>
+
+    <!-- waveform -->
+    <path d="M620 268 h36 v-16 h44 v16 h30 v-24 h58 v24 h26 v-12 h50 v12 h34 v-20 h62 v20 h30 v-16 h46 v16 h44"
+          fill="none" stroke="url(#pulse)" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="1150" cy="252" r="4" fill="#38bdf8"/>
+  </g>
+</svg>
